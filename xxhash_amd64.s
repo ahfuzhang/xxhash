@@ -294,7 +294,7 @@ err_cnt:
 // func BatchSum64String(src []string, dst []uint64) int64
 // 栈空间 32 字节
 // 参数， 56 字节
-TEXT ·BatchSum64String(SB), NOSPLIT, $32-56
+TEXT ·BatchSum64StringV2(SB), NOSPLIT, $32-56
 	//
 	MOVQ src_cnt+8(FP), StringCount
 	MOVQ dst_cnt+32(FP), DstCount
@@ -362,3 +362,84 @@ only_one:
 	MOVQ R13, (R10)
 	MOVQ $1, ret+48(FP)
 	RET
+
+// func BatchSum64String(src []string, dst []uint64) int64
+// 栈空间 32 字节
+// 参数， 56 字节
+TEXT ·BatchSum64String(SB), NOSPLIT, $32-56
+	//
+	MOVQ src_cnt+8(FP), StringCount
+	MOVQ dst_cnt+32(FP), DstCount
+	// 判断
+	CMPQ StringCount, DstCount
+	JNE err_cnt
+	CMPQ StringCount, $0
+	JE err_cnt
+	CMPQ StringCount, $1
+	JE only_one
+
+	XORQ CurrentIndex, CurrentIndex  // current_index = 0  // 这个寄存器没有被下层函数使用过
+	MOVQ src_ptr+0(FP), Src
+loop_each_string:
+	LEAQ -2(StringCount), PreFetchIndex
+	CMPQ CurrentIndex, PreFetchIndex  // if CurrentIndex>(StringCount-1) then goto `after_prefetch`
+	JGT after_prefetch
+	// do prefetch
+	LEAQ 1(CurrentIndex), PreFetchIndex
+	SHLQ $4, PreFetchIndex
+	LEAQ +0(Src)(PreFetchIndex*1), PreFetchIndex
+	PREFETCHNTA (PreFetchIndex)
+	//PREFETCHT2 (PreFetchIndex)
+after_prefetch:
+	// 获取字符串指针
+	MOVQ CurrentIndex, Current
+	SHLQ $4, Current
+	LEAQ +0(Src)(Current*1), Current
+	// SSE
+	// 使用 avx2 指令集导致劣化
+	//VMOVDQU (Current), X0
+	//VMOVDQU X0, (SP)
+	// 使用 sse  // 不支持 sse3 指令
+	//MOVDDUP (Current), X0
+	//MOVDDUP X0, (SP)
+	//
+	MOVQ (Current), CurrentData
+	MOVQ CurrentData, 0(SP)  // ptr
+	MOVQ +8(Current), CurrentData
+	MOVQ CurrentData, 8(SP)  // len
+	// 调用函数
+    CALL ·Sum64(SB)
+    // 取返回值
+    MOVQ 24(SP), CurrentData
+	// reload register
+	MOVQ src_ptr+0(FP), Src
+	MOVQ src_cnt+8(FP), StringCount
+	MOVQ dst_ptr+24(FP), Dst
+    // write result
+	MOVQ CurrentData, (Dst)(CurrentIndex*8)
+	// 修改计数器
+	ADDQ $1, CurrentIndex
+	//
+	CMPQ CurrentIndex, StringCount
+	JLT loop_each_string
+
+success:
+	MOVQ R9, ret+48(FP)
+	RET
+err_cnt:
+	MOVQ $0, ret+48(FP)
+	RET
+only_one:
+	MOVQ src_ptr+0(FP), R8
+	MOVQ (R8), R13
+    MOVQ R13, 0(SP)  // ptr
+	MOVQ +8(R8), R13
+	MOVQ R13, 8(SP)  // length
+	//MOVQ R13, 16(SP)  // cap  // no need to set cap
+	CALL ·Sum64(SB)
+	MOVQ 24(SP), R13
+	MOVQ dst_ptr+24(FP), R10
+	MOVQ R13, (R10)
+	MOVQ $1, ret+48(FP)
+	RET
+

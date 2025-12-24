@@ -124,9 +124,12 @@ func BenchmarkMultiString(b *testing.B) {
 	}
 	shuffleStrings(arr)
 	out := make([]uint64, len(arr))
-	b.ResetTimer()
 	b.SetBytes(bytes)
+	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		shuffleStrings(arr)
+		b.StartTimer()
 		for j := 0; j < cnt; j++ {
 			out[i] = Sum64String(arr[j])
 		}
@@ -175,9 +178,12 @@ func BenchmarkMultiStringV1(b *testing.B) {
 	}
 	shuffleStrings(arr)
 	out := make([]uint64, len(arr))
-	b.ResetTimer()
 	b.SetBytes(bytes)
+	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		shuffleStrings(arr)
+		b.StartTimer()
 		_ = BatchSum64String(arr, out)
 	}
 }
