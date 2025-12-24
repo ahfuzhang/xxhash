@@ -424,7 +424,8 @@ after_prefetch:
 	JLT loop_each_string
 
 success:
-	MOVQ R9, ret+48(FP)
+	//MOVQ src_cnt+8(FP), StringCount
+	MOVQ StringCount, ret+48(FP)
 	RET
 err_cnt:
 	MOVQ $0, ret+48(FP)

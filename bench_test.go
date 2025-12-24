@@ -131,7 +131,7 @@ func BenchmarkMultiString(b *testing.B) {
 		shuffleStrings(arr)
 		b.StartTimer()
 		for j := 0; j < cnt; j++ {
-			out[i] = Sum64String(arr[j])
+			out[j] = Sum64String(arr[j])
 		}
 	}
 }
@@ -196,15 +196,26 @@ func BenchmarkMultiStringV1(b *testing.B) {
 break github.com/cespare/xxhash/v2.BatchSum64String
 */
 func TestBatch2(t *testing.T) {
-	const cnt = 10000
 	arr := make([]string, cnt)
 	var bytes int64
-	for i := 0; i < cnt; i++ {
+	for i := 0; i < len(arr); i++ {
 		arr[i] = genString(i)
 		bytes += int64(i)
 	}
 	shuffleStrings(arr)
 	out := make([]uint64, len(arr))
 	//
-	_ = BatchSum64String(arr[:cnt], out[:cnt])
+	ret := BatchSum64String(arr, out)
+	if ret != int64(len(arr)) {
+		t.Error("BatchSum64String fail")
+		return
+	}
+	//
+	for j := 0; j < len(arr); j++ {
+		hash := Sum64String(arr[j])
+		if hash != out[j] {
+			t.Error("not equal:", j)
+			return
+		}
+	}
 }
