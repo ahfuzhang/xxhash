@@ -207,3 +207,158 @@ TEXT ·writeBlocks(SB), NOSPLIT|NOFRAME, $0-40
 	MOVQ p, ret+32(FP)
 
 	RET
+
+// func BatchSum64String(src []string, dst []uint64) int64
+// 栈空间 32 字节
+// 参数， 56 字节
+TEXT ·BatchSum64StringV1(SB), NOSPLIT, $32-56
+	MOVQ src_ptr+0(FP), R8
+	MOVQ src_cnt+8(FP), R9
+	MOVQ dst_ptr+24(FP), R10
+	MOVQ dst_cnt+32(FP), R11
+
+	CMPQ R9, R11
+	JNE err_cnt
+	CMPQ R9, $0
+	JE err_cnt
+
+	XORQ R15, R15  // current_index = 0  // 这个寄存器没有被下层函数使用过
+loop_each_string:
+
+	// 这里进行 pre fetch
+	CMPQ R9, $2
+	JLT after_prefetch  // if length < 2 then goto `after_prefetch`
+	MOVQ R9, AX
+	SUBQ $2, AX
+	CMPQ R15, AX
+	JGT after_prefetch  // if current_index>=(length-2) then goto `after_prefetch`
+	MOVQ R15, R14
+	ADDQ $1, R14
+	SHLQ $4, R14  // 下一个元素的指针
+	LEAQ +0(R8)(R14*1), BX
+	PREFETCHNTA (BX)
+	// PREFETCHT2 (BX)
+after_prefetch:	
+	// 计算偏移量
+	MOVQ R15, R14
+	SHLQ $4, R14  // offset = R14 = index * 16
+	// 1. 压栈
+    // 把 Data 写到 Sum64 的参数区
+	LEAQ +0(R8)(R14*1), R12
+	MOVQ (R12), R13
+    MOVQ R13, 0(SP)
+    // Len
+	LEAQ +8(R8)(R14*1), R12
+	MOVQ (R12), R13
+    MOVQ R13, 8(SP)
+	MOVQ R13, 16(SP)  // cap
+	// current_index
+	MOVQ R15, ret+48(FP)
+    // =========================
+    // 2. 调用函数
+    // =========================
+    CALL ·Sum64(SB)
+
+    // =========================
+    // 3. 取返回值
+    // =========================
+    MOVQ 24(SP), R12
+	// reload register
+	MOVQ src_ptr+0(FP), R8
+	MOVQ src_cnt+8(FP), R9
+	MOVQ dst_ptr+24(FP), R10
+	MOVQ ret+48(FP), R15
+    //
+	MOVQ R12, (R10)(R15*8)
+	// 修改计数器
+	ADDQ $1, R15
+	//
+	CMPQ R15, R9
+	JLT loop_each_string
+
+success:
+	MOVQ R9, ret+48(FP)
+	RET
+err_cnt:
+	MOVQ $0, ret+48(FP)
+	RET
+
+#define StringCount R8
+#define DstCount R9
+#define Src R10
+#define PreFetchIndex R11
+#define Current R12
+#define CurrentData R13
+#define Dst R14
+#define CurrentIndex R15
+// func BatchSum64String(src []string, dst []uint64) int64
+// 栈空间 32 字节
+// 参数， 56 字节
+TEXT ·BatchSum64String(SB), NOSPLIT, $32-56
+	//
+	MOVQ src_cnt+8(FP), StringCount
+	MOVQ dst_cnt+32(FP), DstCount
+	// 判断
+	CMPQ StringCount, DstCount
+	JNE err_cnt
+	CMPQ StringCount, $0
+	JE err_cnt
+	CMPQ StringCount, $1
+	JE only_one
+
+	XORQ CurrentIndex, CurrentIndex  // current_index = 0  // 这个寄存器没有被下层函数使用过
+	MOVQ src_ptr+0(FP), Src
+loop_each_string:
+	LEAQ -2(StringCount), PreFetchIndex
+	CMPQ CurrentIndex, PreFetchIndex  // if CurrentIndex>(StringCount-1) then goto `after_prefetch`
+	JGT after_prefetch
+	// do prefetch
+	LEAQ 1(CurrentIndex), PreFetchIndex
+	SHLQ $4, PreFetchIndex
+	LEAQ +0(Src)(PreFetchIndex*1), PreFetchIndex
+	PREFETCHNTA (PreFetchIndex)
+	//PREFETCHT2 (PreFetchIndex)
+after_prefetch:
+	// 获取字符串指针
+	MOVQ CurrentIndex, Current
+	SHLQ $4, Current
+	LEAQ +0(Src)(Current*1), Current
+	MOVQ (Current), CurrentData
+	MOVQ CurrentData, 0(SP)  // ptr
+	MOVQ +8(Current), CurrentData
+	MOVQ CurrentData, 8(SP)  // len
+	// 调用函数
+    CALL ·Sum64(SB)
+    // 取返回值
+    MOVQ 24(SP), CurrentData
+	// reload register
+	MOVQ src_ptr+0(FP), Src
+	MOVQ src_cnt+8(FP), StringCount
+	MOVQ dst_ptr+24(FP), Dst
+    // write result
+	MOVQ CurrentData, (Dst)(CurrentIndex*8)
+	// 修改计数器
+	ADDQ $1, CurrentIndex
+	//
+	CMPQ CurrentIndex, StringCount
+	JLT loop_each_string
+
+success:
+	MOVQ R9, ret+48(FP)
+	RET
+err_cnt:
+	MOVQ $0, ret+48(FP)
+	RET
+only_one:
+	MOVQ src_ptr+0(FP), R8
+	MOVQ (R8), R13
+    MOVQ R13, 0(SP)  // ptr
+	MOVQ +8(R8), R13
+	MOVQ R13, 8(SP)  // length
+	//MOVQ R13, 16(SP)  // cap  // no need to set cap
+	CALL ·Sum64(SB)
+	MOVQ 24(SP), R13
+	MOVQ dst_ptr+24(FP), R10
+	MOVQ R13, (R10)
+	MOVQ $1, ret+48(FP)
+	RET

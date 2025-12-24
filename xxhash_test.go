@@ -9,9 +9,10 @@ import (
 	"testing"
 )
 
+const s63 = "Call me Ishmael. Some years ago--never mind how long precisely-"
+
 func TestAll(t *testing.T) {
 	// Exactly 63 characters, which exercises all code paths.
-	const s63 = "Call me Ishmael. Some years ago--never mind how long precisely-"
 	for _, tt := range []struct {
 		input string
 		seed  uint64
@@ -52,6 +53,142 @@ func TestAll(t *testing.T) {
 		if tt.seed == 0 {
 			t.Run(name, func(t *testing.T) { testSum(t, tt.input, tt.want) })
 		}
+	}
+}
+
+/*
+go test -test.fullpath=true -timeout 30s -run ^TestBatch$ github.com/cespare/xxhash/v2
+
+// 编译成可执行程序
+
+	go test \
+	  -c \
+	  -gcflags="all=-N -l" \
+	  -o xxhash.test \
+	  github.com/cespare/xxhash/v2
+
+	gdb --args ./xxhash.test \
+	  -test.fullpath=true \
+	  -test.run=^TestBatch$
+
+(gdb) break github.com/cespare/xxhash/v2.TestBatch
+(gdb) break github.com/cespare/xxhash/v2.BatchSum64String
+s step
+(gdb) info registers
+info registers rax
+(gdb) print $rax
+(gdb) print/x $r11     # 十六进制
+(gdb) print/d $rcx     # 十进制
+x/16bx $r8  // 输出指针后面的 16 字节
+*/
+func TestBatch(t *testing.T) {
+	s := "asdf"
+	var hash uint64 = 0x415872f599cea71e
+	// {s63, 0, 0x02a2e85470d6fd96},
+	var in [1]string
+	var out [1]uint64
+	in[0] = s
+	ret := BatchSum64String(in[:1], out[:1])
+	if ret == 0 {
+		t.Error("BatchSum64String ret 0")
+		return
+	}
+	if hash != out[0] {
+		t.Error("hash error")
+		return
+	}
+	t.Log("success")
+}
+
+/*
+	go test \
+		  -c \
+		  -gcflags="all=-N -l" \
+		  -o xxhash.test \
+		  github.com/cespare/xxhash/v2
+
+		gdb --args ./xxhash.test \
+		  -test.fullpath=true \
+		  -test.run=^TestBatch1$
+
+(gdb) break github.com/cespare/xxhash/v2.TestBatch
+(gdb) break github.com/cespare/xxhash/v2.BatchSum64String
+*/
+func TestBatch1(t *testing.T) {
+	var hash uint64 = 0x02a2e85470d6fd96
+	// {s63, 0, },
+	var in [1]string
+	var out [1]uint64
+	in[0] = s63
+	if Sum64([]byte(in[0])) != hash {
+		t.Error("error")
+		return
+	}
+	ret := BatchSum64String(in[:1], out[:1])
+	if ret == 0 {
+		t.Error("BatchSum64String ret 0")
+		return
+	}
+	if hash != out[0] {
+		t.Error("hash error")
+		return
+	}
+	t.Log("success")
+}
+
+// go test -test.fullpath=true -timeout 30s -run ^TestAllByBatch$ github.com/cespare/xxhash/v2
+/*
+go install github.com/go-delve/delve/cmd/dlv@latest
+
+GOFLAGS='-gcflags=all="-N -l"' dlv test github.com/cespare/xxhash/v2 -- \
+  -test.run=^TestAllByBatch$ \
+  -test.fullpath=true \
+  --check-go-version=false
+*/
+func TestAllByBatch(t *testing.T) {
+	// Exactly 63 characters, which exercises all code paths.
+	const s63 = "Call me Ishmael. Some years ago--never mind how long precisely-"
+	for _, tt := range []struct {
+		input string
+		seed  uint64
+		want  uint64
+	}{
+		{"", 0, 0xef46db3751d8e999},
+		{"a", 0, 0xd24ec4f1a98c6e5b},
+		{"as", 0, 0x1c330fb2d66be179},
+		{"asd", 0, 0x631c37ce72a97393},
+		{"asdf", 0, 0x415872f599cea71e},
+		{s63, 0, 0x02a2e85470d6fd96},
+	} {
+		lastChunkSize := len(tt.input)
+		if lastChunkSize == 0 {
+			lastChunkSize = 1
+		}
+		var name string
+		if tt.input == "" {
+			name = "input=empty"
+		} else if len(tt.input) > 10 {
+			name = fmt.Sprintf("input=len-%d", len(tt.input))
+		} else {
+			name = fmt.Sprintf("input=%q", tt.input)
+		}
+		if tt.seed != 0 {
+			name += fmt.Sprintf(",seed=%d", tt.seed)
+		}
+		t.Run(name, func(t *testing.T) { testSumByBatch(t, tt.input, tt.want) })
+	}
+}
+
+func testSumByBatch(t *testing.T, input string, want uint64) {
+	var in [1]string
+	var out [1]uint64
+	in[0] = input
+	n := BatchSum64String(in[:1], out[:1])
+	if n != 1 {
+		t.Fatalf("BatchSum64String: got %d; want %d", 0, 1)
+	}
+	if out[0] != want {
+		t.Fatalf("Sum64: got 0x%x; want 0x%x", out[0], want)
 	}
 }
 

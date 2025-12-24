@@ -56,3 +56,22 @@ type sliceHeader struct {
 	s   string
 	cap int
 }
+
+// type stringHeader struct {
+// 	Ptr *byte
+// 	Len uint64
+// }
+
+// func BatchSum64StringSlow(src []string, dst []uint64) uint64 {
+// 	if len(src) == 0 {
+// 		return 0
+// 	}
+// 	if len(src) != len(dst) {
+// 		return 0
+// 	}
+// 	for i := 0; i < len(src); i++ {
+// 		b := *(*[]byte)(unsafe.Pointer(&sliceHeader{src[i], len(src[i])}))
+// 		dst[i] = Sum64(b)
+// 	}
+// 	return uint64(len(src))
+// }
